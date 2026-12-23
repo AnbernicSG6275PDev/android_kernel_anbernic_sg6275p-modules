@@ -13,6 +13,7 @@
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/input.h>
+#include <linux/i2c.h>
 #include <linux/of_device.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
 #if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
@@ -1679,6 +1680,120 @@ err_hs_detect:
 	return ret;
 }
 
+/* Mirror the DAI naming done by the aw883xx driver */
+static const char *msm_aw883xx_dai_name(struct device *dev,
+					struct device_node *np)
+{
+	struct i2c_client *client;
+	const char *name;
+	u32 val;
+
+	if (!of_property_read_u32(np, "rename-flag", &val) && val) {
+		if (of_property_read_u32(np, "sound-channel", &val))
+			val = 0;
+		return devm_kasprintf(dev, GFP_KERNEL, "aw883xx-aif-%u", val);
+	}
+
+	client = of_find_i2c_device_by_node(np);
+	if (!client)
+		return NULL;
+
+	name = devm_kasprintf(dev, GFP_KERNEL, "aw883xx-aif-%d-%x",
+			      client->adapter->nr, client->addr);
+	put_device(&client->dev);
+
+	return name;
+}
+
+static const struct {
+	const char *prop;
+	const char *link;
+} msm_mi2s_codec_map[] = {
+	{ "qcom,pri-mi2s-rx-codecs", LPASS_BE_PRI_MI2S_RX },
+	{ "qcom,pri-mi2s-tx-codecs", LPASS_BE_PRI_MI2S_TX },
+	{ "qcom,sec-mi2s-rx-codecs", LPASS_BE_SEC_MI2S_RX },
+	{ "qcom,sec-mi2s-tx-codecs", LPASS_BE_SEC_MI2S_TX },
+	{ "qcom,tert-mi2s-rx-codecs", LPASS_BE_TERT_MI2S_RX },
+	{ "qcom,tert-mi2s-tx-codecs", LPASS_BE_TERT_MI2S_TX },
+	{ "qcom,quat-mi2s-rx-codecs", LPASS_BE_QUAT_MI2S_RX },
+	{ "qcom,quat-mi2s-tx-codecs", LPASS_BE_QUAT_MI2S_TX },
+};
+
+/* Attach the codecs listed in @prop to the MI2S backend @link */
+static int msm_mi2s_setup_codecs(struct device *dev, const char *prop,
+				 const char *link,
+				 struct snd_soc_dai_link *links, int num)
+{
+	struct snd_soc_dai_link_component *comps;
+	struct device_node *np;
+	int i, n, cnt, num_comps = 0;
+
+	cnt = of_count_phandle_with_args(dev->of_node, prop, NULL);
+	if (cnt <= 0)
+		return 0;
+
+	comps = devm_kcalloc(dev, cnt, sizeof(*comps), GFP_KERNEL);
+	if (!comps)
+		return -ENOMEM;
+
+	for (n = 0; n < cnt; n++) {
+		np = of_parse_phandle(dev->of_node, prop, n);
+		if (!np)
+			return -EINVAL;
+		if (!of_device_is_available(np)) {
+			of_node_put(np);
+			continue;
+		}
+
+		if (of_device_is_compatible(np, "awinic,aw883xx_smartpa")) {
+			comps[num_comps].dai_name =
+				msm_aw883xx_dai_name(dev, np);
+		}
+
+		if (!comps[num_comps].dai_name) {
+			dev_err(dev, "%s: no DAI name for %pOF\n",
+				__func__, np);
+			of_node_put(np);
+			return -ENODEV;
+		}
+		comps[num_comps].of_node = np;
+		num_comps++;
+	}
+
+	if (!num_comps)
+		return 0;
+
+	for (i = 0; i < num; i++) {
+		if (strcmp(links[i].name, link))
+			continue;
+		links[i].codecs = comps;
+		links[i].num_codecs = num_comps;
+	}
+
+	return 0;
+}
+
+/*
+ * Some boards hang external I2C codecs off the MI2S backends instead of
+ * the stub codec. Only reroute those backends when the card node in DT
+ * asks for it, so other boards keep the stock setup.
+ */
+static int msm_mi2s_setup_ext_codecs(struct device *dev,
+				     struct snd_soc_dai_link *links, int num)
+{
+	int i, ret;
+
+	for (i = 0; i < ARRAY_SIZE(msm_mi2s_codec_map); i++) {
+		ret = msm_mi2s_setup_codecs(dev, msm_mi2s_codec_map[i].prop,
+					    msm_mi2s_codec_map[i].link,
+					    links, num);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
+}
+
 static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev,
 						struct msm_asoc_mach_data *pdata)
 {
@@ -1769,6 +1884,10 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev,
 			memcpy(msm_pineapple_dai_links + total_links,
 					msm_mi2s_dai_links,
 					sizeof(msm_mi2s_dai_links));
+			if (msm_mi2s_setup_ext_codecs(dev,
+					msm_pineapple_dai_links + total_links,
+					ARRAY_SIZE(msm_mi2s_dai_links)))
+				return NULL;
 			total_links += ARRAY_SIZE(msm_mi2s_dai_links);
 		}
 
