@@ -3,6 +3,7 @@
  * FocalTech TouchScreen driver.
  *
  * Copyright (c) 2012-2019, FocalTech Systems, Ltd., all rights reserved.
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -195,12 +196,6 @@
 #define FTS_ESDCHECK_EN                         0
 
 /*
- * Production test enable
- * 1: enable, 0:disable(default)
- */
-#define FTS_TEST_EN                             0
-
-/*
  * Pinctrl enable
  * default: disable
  */
@@ -217,9 +212,14 @@
 
 /********************** Upgrade ****************************/
 /*
+ * upgrade
+ */
+#define FTS_UPGRADE_EN                          0
+
+/*
  * auto upgrade
  */
-#define FTS_AUTO_UPGRADE_EN                     1
+#define FTS_AUTO_UPGRADE_EN                     0
 
 /*
  * auto upgrade for lcd cfg
@@ -229,7 +229,7 @@
 /*
  * Numbers of modules support
  */
-#define FTS_GET_MODULE_NUM                      2
+#define FTS_GET_MODULE_NUM                      0
 
 /*
  * module_id: mean vendor_id generally, also maybe gpio or lcm_id...
@@ -250,8 +250,8 @@
  * You should rename fw to "focaltech_ts_fw_tianma", and push it into
  * etc/firmware or by customers
  */
-#define FTS_MODULE_NAME                        "gvo"
-#define FTS_MODULE2_NAME                       "jdi"
+#define FTS_MODULE_NAME                        ""
+#define FTS_MODULE2_NAME                       ""
 #define FTS_MODULE3_NAME                       ""
 
 /*
